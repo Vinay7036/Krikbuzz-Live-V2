@@ -1,11 +1,39 @@
 
 import { useEffect, useState } from 'react'
+import ScoringPanel from './ScoringPanel'
 import './App.css'
+
+// All same-origin API requests automatically include the HttpOnly cookie.
+function apiFetch(url, options = {}) {
+  return fetch(url, {
+    ...options,
+    credentials: 'same-origin',
+  })
+}
+
+async function getCurrentUser() {
+  const response = await apiFetch('/api/auth/me')
+
+  if (!response.ok) {
+    return null
+  }
+
+  return response.json()
+}
 
 function App() {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
-  const [token, setToken] = useState(localStorage.getItem('krikbuzz_token') || '')
+  const [name, setName] = useState('')
+  const [isSignup, setIsSignup] = useState(false)
+
+  const [user, setUser] = useState(null)
+  const [authChecking, setAuthChecking] = useState(true)
+  const isAdmin = user?.role?.toUpperCase() === 'ADMIN'
+
+  const [statusUpdating, setStatusUpdating] = useState(false)
+  const [statusMessage, setStatusMessage] = useState('')
+  const [matches, setMatches] = useState([])
   const [match, setMatch] = useState(null)
   const [scoreboard, setScoreboard] = useState(null)
   const [commentary, setCommentary] = useState([])
@@ -13,6 +41,7 @@ function App() {
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
   const [leaderboardLoading, setLeaderboardLoading] = useState(false)
+  const [matchLoading, setMatchLoading] = useState(false)
 
   const [predictionOver, setPredictionOver] = useState('2')
   const [predictionBucket, setPredictionBucket] = useState('0-5')
@@ -34,25 +63,65 @@ function App() {
   const [askError, setAskError] = useState('')
   const [askLoading, setAskLoading] = useState(false)
 
+  // Restore the login session when the application opens or refreshes.
+  useEffect(() => {
+    let active = true
+
+    async function checkSession() {
+      try {
+        const currentUser = await getCurrentUser()
+
+        if (active) {
+          setUser(currentUser)
+        }
+      } catch (err) {
+        console.error('Session check failed:', err)
+
+        if (active) {
+          setUser(null)
+        }
+      } finally {
+        if (active) {
+          setAuthChecking(false)
+        }
+      }
+    }
+
+    checkSession()
+
+    return () => {
+      active = false
+    }
+  }, [])
+
   async function login(event) {
     event.preventDefault()
     setLoading(true)
     setError('')
 
     try {
-      const response = await fetch('/api/auth/login', {
+      const response = await apiFetch('/api/auth/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email, password }),
       })
 
+      const data = await response.json().catch(() => ({}))
+
       if (!response.ok) {
-        throw new Error('Login failed. Check your email and password.')
+        throw new Error(
+          data.message || 'Login failed. Check your email and password.'
+        )
       }
 
-      const data = await response.json()
-      localStorage.setItem('krikbuzz_token', data.token)
-      setToken(data.token)
+      // The server sets the HttpOnly cookie. Retrieve user details separately.
+      const currentUser = await getCurrentUser()
+
+      if (!currentUser) {
+        throw new Error('Login succeeded, but your session could not be verified.')
+      }
+
+      setUser(currentUser)
       setPassword('')
     } catch (err) {
       setError(err.message)
@@ -61,15 +130,53 @@ function App() {
     }
   }
 
-  async function loadLeaderboard(matchId, authToken) {
+  async function signup(event) {
+    event.preventDefault()
+    setLoading(true)
+    setError('')
+
+    try {
+      const response = await apiFetch('/api/auth/signup', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name, email, password }),
+      })
+
+      const data = await response.json().catch(() => ({}))
+
+      if (!response.ok) {
+        throw new Error(data.message || 'Signup failed. Please try again.')
+      }
+
+      const currentUser = await getCurrentUser()
+
+      if (!currentUser) {
+        throw new Error('Account created, but your session could not be verified.')
+      }
+
+      setUser(currentUser)
+      setName('')
+      setEmail('')
+      setPassword('')
+      setIsSignup(false)
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  async function loadLeaderboard(matchId) {
     setLeaderboardLoading(true)
 
     try {
-      const response = await fetch(`/api/matches/${matchId}/leaderboard`, {
-        headers: { Authorization: `Bearer ${authToken}` },
-      })
+      const response = await apiFetch(
+        `/api/matches/${matchId}/leaderboard`
+      )
 
-      if (!response.ok) throw new Error('Could not load leaderboard.')
+      if (!response.ok) {
+        throw new Error('Could not load leaderboard.')
+      }
 
       const data = await response.json()
       setLeaderboard(Array.isArray(data) ? data : data.value || [])
@@ -80,15 +187,17 @@ function App() {
     }
   }
 
-  async function loadMyPredictions(matchId, authToken) {
+  async function loadMyPredictions(matchId) {
     setMyPredictionsLoading(true)
 
     try {
-      const response = await fetch(`/api/matches/${matchId}/predictions`, {
-        headers: { Authorization: `Bearer ${authToken}` },
-      })
+      const response = await apiFetch(
+        `/api/matches/${matchId}/predictions`
+      )
 
-      if (!response.ok) throw new Error('Could not load your predictions.')
+      if (!response.ok) {
+        throw new Error('Could not load your predictions.')
+      }
 
       const data = await response.json()
       setMyPredictions(Array.isArray(data) ? data : [])
@@ -99,16 +208,18 @@ function App() {
     }
   }
 
-  async function loadChatHistory(matchId, authToken) {
+  async function loadChatHistory(matchId) {
     setChatLoading(true)
     setChatError('')
 
     try {
-      const response = await fetch(`/api/matches/${matchId}/chat`, {
-        headers: { Authorization: `Bearer ${authToken}` },
-      })
+      const response = await apiFetch(
+        `/api/matches/${matchId}/chat`
+      )
 
-      if (!response.ok) throw new Error('Could not load chat messages.')
+      if (!response.ok) {
+        throw new Error('Could not load chat messages.')
+      }
 
       const data = await response.json()
       setChatMessages(Array.isArray(data) ? data : [])
@@ -119,24 +230,74 @@ function App() {
     }
   }
 
+  async function selectMatch(matchId) {
+    const selectedMatch = matches.find(
+      item => String(item.id) === String(matchId)
+    )
+
+    if (!selectedMatch || !user) return
+
+    setMatchLoading(true)
+    setMatch(selectedMatch)
+    setScoreboard(null)
+    setCommentary([])
+    setLeaderboard([])
+    setMyPredictions([])
+    setChatMessages([])
+    setPredictionMessage('')
+    setChatError('')
+    setChatNotice('')
+    setAskAnswer('')
+    setAskError('')
+
+    try {
+      const [scoreResponse, commentaryResponse] = await Promise.all([
+        apiFetch(
+          `/api/matches/${selectedMatch.id}/scoreboard?innings=1`
+        ),
+        apiFetch(
+          `/api/matches/${selectedMatch.id}/commentary`
+        ),
+      ])
+
+      if (scoreResponse.ok) {
+        setScoreboard(await scoreResponse.json())
+      }
+
+      if (commentaryResponse.ok) {
+        setCommentary(await commentaryResponse.json())
+      }
+
+      await Promise.all([
+        loadLeaderboard(selectedMatch.id),
+        loadMyPredictions(selectedMatch.id),
+        loadChatHistory(selectedMatch.id),
+      ])
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setMatchLoading(false)
+    }
+  }
+
   async function sendChatMessage(event) {
     event.preventDefault()
 
-    if (!match || !token || !chatText.trim() || chatSending) return
+    if (!match || !user || !chatText.trim() || chatSending) return
 
     setChatSending(true)
     setChatError('')
     setChatNotice('')
 
     try {
-      const response = await fetch(`/api/matches/${match.id}/chat`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({ text: chatText.trim() }),
-      })
+      const response = await apiFetch(
+        `/api/matches/${match.id}/chat`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ text: chatText.trim() }),
+        }
+      )
 
       if (!response.ok) {
         const errorData = await response.json().catch(() => ({}))
@@ -164,24 +325,24 @@ function App() {
   async function submitPrediction(event) {
     event.preventDefault()
 
-    if (!match || !token) return
+    if (!match || !user) return
 
     setPredictionLoading(true)
     setPredictionMessage('')
 
     try {
-      const response = await fetch(`/api/matches/${match.id}/predictions`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({
-          innings: 1,
-          over: Number(predictionOver),
-          bucket: predictionBucket,
-        }),
-      })
+      const response = await apiFetch(
+        `/api/matches/${match.id}/predictions`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            innings: 1,
+            over: Number(predictionOver),
+            bucket: predictionBucket,
+          }),
+        }
+      )
 
       if (!response.ok) {
         const errorData = await response.json().catch(() => ({}))
@@ -194,8 +355,8 @@ function App() {
       setPredictionMessage('Prediction submitted successfully!')
 
       await Promise.all([
-        loadLeaderboard(match.id, token),
-        loadMyPredictions(match.id, token),
+        loadLeaderboard(match.id),
+        loadMyPredictions(match.id),
       ])
     } catch (err) {
       setPredictionMessage(err.message)
@@ -207,23 +368,23 @@ function App() {
   async function handleAskQuestion(event) {
     event.preventDefault()
 
-    if (!match || !token || !askQuestion.trim() || askLoading) return
+    if (!match || !user || !askQuestion.trim() || askLoading) return
 
     setAskLoading(true)
     setAskAnswer('')
     setAskError('')
 
     try {
-      const response = await fetch(`/api/matches/${match.id}/ask`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({
-          question: askQuestion.trim(),
-        }),
-      })
+      const response = await apiFetch(
+        `/api/matches/${match.id}/ask`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            question: askQuestion.trim(),
+          }),
+        }
+      )
 
       const data = await response.json().catch(() => ({}))
 
@@ -241,24 +402,110 @@ function App() {
     }
   }
 
+  async function refreshMatchData() {
+    if (!match || !user) return
+
+    const [scoreResponse, commentaryResponse] = await Promise.all([
+      apiFetch(`/api/matches/${match.id}/scoreboard?innings=1`),
+      apiFetch(`/api/matches/${match.id}/commentary`),
+    ])
+
+    if (scoreResponse.ok) {
+      setScoreboard(await scoreResponse.json())
+    }
+
+    if (commentaryResponse.ok) {
+      setCommentary(await commentaryResponse.json())
+    }
+
+    await Promise.all([
+      loadLeaderboard(match.id),
+      loadMyPredictions(match.id),
+    ])
+  }
+
+  async function updateMatchStatus(nextStatus) {
+    if (!match || !user || !isAdmin || statusUpdating) return
+
+    if (
+      nextStatus === 'COMPLETED' &&
+      !window.confirm('Complete this match? This action cannot be undone.')
+    ) {
+      return
+    }
+
+    setStatusUpdating(true)
+    setStatusMessage('')
+
+    try {
+      const response = await apiFetch(
+        `/api/matches/${match.id}/status`,
+        {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ status: nextStatus }),
+        }
+      )
+
+      const data = await response.json().catch(() => ({}))
+
+      if (!response.ok) {
+        throw new Error(
+          data.message || data.error ||
+          `Status update failed (${response.status})`
+        )
+      }
+
+      const updatedMatch =
+        data && data.id != null
+          ? data
+          : { ...match, status: nextStatus }
+
+      setMatch(updatedMatch)
+      setMatches(previous =>
+        previous.map(item =>
+          item.id === updatedMatch.id
+            ? { ...item, ...updatedMatch }
+            : item
+        )
+      )
+
+      setStatusMessage(
+        `Match status updated to ${updatedMatch.status || nextStatus}.`
+      )
+    } catch (err) {
+      setStatusMessage(err.message || 'Could not update match status.')
+    } finally {
+      setStatusUpdating(false)
+    }
+  }
+
+  // Load matches and match data after authentication is established.
   useEffect(() => {
-    if (!token) return
+    if (!user) return
+
+    let active = true
 
     async function loadMatchData() {
       try {
-        const response = await fetch('/api/matches', {
-          headers: { Authorization: `Bearer ${token}` },
-        })
+        const response = await apiFetch('/api/matches')
 
         if (response.status === 401 || response.status === 403) {
           throw new Error('Session expired. Please log in again.')
         }
 
-        if (!response.ok) throw new Error('Could not load matches.')
+        if (!response.ok) {
+          throw new Error('Could not load matches.')
+        }
 
-        const matches = await response.json()
+        const matchList = await response.json()
+
+        if (!active) return
+
+        setMatches(matchList)
+
         const currentMatch =
-          matches.find(item => item.status === 'LIVE') || matches[0]
+          matchList.find(item => item.status === 'LIVE') || matchList[0]
 
         if (!currentMatch) {
           setMatch(null)
@@ -267,12 +514,16 @@ function App() {
 
         setMatch(currentMatch)
 
-        const headers = { Authorization: `Bearer ${token}` }
-
         const [scoreResponse, commentaryResponse] = await Promise.all([
-          fetch(`/api/matches/${currentMatch.id}/scoreboard?innings=1`, { headers }),
-          fetch(`/api/matches/${currentMatch.id}/commentary`, { headers }),
+          apiFetch(
+            `/api/matches/${currentMatch.id}/scoreboard?innings=1`
+          ),
+          apiFetch(
+            `/api/matches/${currentMatch.id}/commentary`
+          ),
         ])
+
+        if (!active) return
 
         if (scoreResponse.ok) {
           setScoreboard(await scoreResponse.json())
@@ -283,20 +534,27 @@ function App() {
         }
 
         await Promise.all([
-          loadLeaderboard(currentMatch.id, token),
-          loadMyPredictions(currentMatch.id, token),
-          loadChatHistory(currentMatch.id, token),
+          loadLeaderboard(currentMatch.id),
+          loadMyPredictions(currentMatch.id),
+          loadChatHistory(currentMatch.id),
         ])
       } catch (err) {
-        setError(err.message)
+        if (active) {
+          setError(err.message)
+        }
       }
     }
 
     loadMatchData()
-  }, [token])
 
+    return () => {
+      active = false
+    }
+  }, [user])
+
+  // WebSocket authentication uses the browser's HttpOnly cookie automatically.
   useEffect(() => {
-    if (!token || !match) return
+    if (!user || !match) return
 
     const protocol =
       window.location.protocol === 'https:' ? 'wss:' : 'ws:'
@@ -310,11 +568,9 @@ function App() {
         const message = JSON.parse(event.data)
 
         if (message.type === 'ball') {
-          const headers = { Authorization: `Bearer ${token}` }
-
           const [scoreResponse, commentaryResponse] = await Promise.all([
-            fetch(`/api/matches/${match.id}/scoreboard?innings=1`, { headers }),
-            fetch(`/api/matches/${match.id}/commentary`, { headers }),
+            apiFetch(`/api/matches/${match.id}/scoreboard?innings=1`),
+            apiFetch(`/api/matches/${match.id}/commentary`),
           ])
 
           if (scoreResponse.ok) {
@@ -326,9 +582,16 @@ function App() {
           }
 
           await Promise.all([
-            loadLeaderboard(match.id, token),
-            loadMyPredictions(match.id, token),
+            loadLeaderboard(match.id),
+            loadMyPredictions(match.id),
           ])
+        } else if (message.type === 'chat' && message.message) {
+          const incomingMessage = message.message
+
+          setChatMessages(previous => [
+            ...previous.filter(item => item.id !== incomingMessage.id),
+            incomingMessage,
+          ].slice(-50))
         }
       } catch (err) {
         console.error('Live update error:', err)
@@ -340,11 +603,23 @@ function App() {
     }
 
     return () => socket.close()
-  }, [token, match])
+  }, [user, match])
 
-  function logout() {
-    localStorage.removeItem('krikbuzz_token')
-    setToken('')
+  async function logout() {
+    try {
+      const response = await apiFetch('/api/auth/logout', {
+        method: 'POST',
+      })
+
+      if (!response.ok) {
+        console.error('Server logout failed:', response.status)
+      }
+    } catch (err) {
+      console.error('Logout request failed:', err)
+    }
+
+    setUser(null)
+    setMatches([])
     setMatch(null)
     setScoreboard(null)
     setCommentary([])
@@ -359,6 +634,7 @@ function App() {
     setAskError('')
     setError('')
     setPredictionMessage('')
+    setStatusMessage('')
   }
 
   function formatChatTime(dateValue) {
@@ -386,9 +662,11 @@ function App() {
           <a href="#ask-match">Ask Match</a>
         </nav>
 
-        {token
-          ? <button className="login-btn" onClick={logout}>Logout</button>
-          : <a className="login-btn" href="#login">Login</a>}
+        {authChecking
+          ? <span>Checking session...</span>
+          : user
+            ? <button className="login-btn" onClick={logout}>Logout</button>
+            : <a className="login-btn" href="#login">Login</a>}
       </header>
 
       <main className="main-content" id="home">
@@ -404,10 +682,21 @@ function App() {
           <div className="cricket-art">🏏</div>
         </section>
 
-        {!token && (
+        {!authChecking && !user && (
           <section className="panel" id="login">
-            <h2>Login to Krikbuzz Live</h2>
-            <form onSubmit={login}>
+            <h2>{isSignup ? 'Create Your Account' : 'Login to Krikbuzz Live'}</h2>
+
+            <form onSubmit={isSignup ? signup : login}>
+              {isSignup && (
+                <input
+                  type="text"
+                  placeholder="Your name"
+                  value={name}
+                  onChange={event => setName(event.target.value)}
+                  required
+                />
+              )}
+
               <input
                 type="email"
                 placeholder="Email address"
@@ -415,18 +704,38 @@ function App() {
                 onChange={event => setEmail(event.target.value)}
                 required
               />
+
               <input
                 type="password"
                 placeholder="Password"
                 value={password}
                 onChange={event => setPassword(event.target.value)}
+                minLength={isSignup ? 8 : undefined}
                 required
               />
+
               <button className="login-btn" type="submit" disabled={loading}>
-                {loading ? 'Logging in...' : 'Login'}
+                {loading
+                  ? (isSignup ? 'Creating Account...' : 'Logging in...')
+                  : (isSignup ? 'Create Account' : 'Login')}
               </button>
             </form>
-            {error && <p>{error}</p>}
+
+            {error && <p role="alert">{error}</p>}
+
+            <button
+              type="button"
+              className="login-btn"
+              onClick={() => {
+                setIsSignup(!isSignup)
+                setError('')
+                setPassword('')
+              }}
+            >
+              {isSignup
+                ? 'Already have an account? Login'
+                : 'New here? Create Account'}
+            </button>
           </section>
         )}
 
@@ -435,8 +744,105 @@ function App() {
             <p className="eyebrow">MATCH CENTRE</p>
             <h2>Featured Match</h2>
           </div>
+
           {match && <span className="live-tag">● {match.status}</span>}
         </div>
+
+        {user && matches.length > 0 && (
+          <section className="panel match-selector-panel">
+            <label htmlFor="match-selector">Select a match</label>
+            <select
+              id="match-selector"
+              value={match ? String(match.id) : ''}
+              onChange={event => selectMatch(event.target.value)}
+              disabled={matchLoading}
+            >
+              {matches.map(item => (
+                <option key={item.id} value={String(item.id)}>
+                  Match #{item.id} — {item.teamA} vs {item.teamB} ({item.status})
+                </option>
+              ))}
+            </select>
+            {matchLoading && <p>Loading selected match...</p>}
+          </section>
+        )}
+
+        {user && match && isAdmin && (
+          <section className="panel match-status-panel">
+            <div className="panel-heading">
+              <h2>Match Management</h2>
+              <span className="live-tag">ADMIN</span>
+            </div>
+
+            <p>Current status: <strong>{match.status}</strong></p>
+
+            <div
+              className="match-status-controls"
+              style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}
+            >
+              {match.status === 'UPCOMING' && (
+                <button
+                  type="button"
+                  className="login-btn"
+                  onClick={() => updateMatchStatus('LIVE')}
+                  disabled={statusUpdating}
+                >
+                  {statusUpdating ? 'Updating...' : 'Start Match'}
+                </button>
+              )}
+
+              {match.status === 'LIVE' && (
+                <>
+                  <button
+                    type="button"
+                    className="login-btn"
+                    onClick={() => updateMatchStatus('PAUSED')}
+                    disabled={statusUpdating}
+                  >
+                    {statusUpdating ? 'Updating...' : 'Pause Match'}
+                  </button>
+                  <button
+                    type="button"
+                    className="login-btn"
+                    onClick={() => updateMatchStatus('COMPLETED')}
+                    disabled={statusUpdating}
+                  >
+                    {statusUpdating ? 'Updating...' : 'Complete Match'}
+                  </button>
+                </>
+              )}
+
+              {match.status === 'PAUSED' && (
+                <>
+                  <button
+                    type="button"
+                    className="login-btn"
+                    onClick={() => updateMatchStatus('LIVE')}
+                    disabled={statusUpdating}
+                  >
+                    {statusUpdating ? 'Updating...' : 'Resume Match'}
+                  </button>
+                  <button
+                    type="button"
+                    className="login-btn"
+                    onClick={() => updateMatchStatus('COMPLETED')}
+                    disabled={statusUpdating}
+                  >
+                    {statusUpdating ? 'Updating...' : 'Complete Match'}
+                  </button>
+                </>
+              )}
+
+              {match.status === 'COMPLETED' && (
+                <p className="empty-state">This match has been completed.</p>
+              )}
+            </div>
+
+            {statusMessage && (
+              <p role="status" aria-live="polite">{statusMessage}</p>
+            )}
+          </section>
+        )}
 
         <section className="match-card">
           {match ? (
@@ -464,7 +870,11 @@ function App() {
               </div>
 
               <div className="score-area">
-                <p className="score-label">LIVE SCORE · INNINGS 1</p>
+               <p className="score-label">
+  {match.status === 'COMPLETED'
+    ? 'FINAL SCORE · INNINGS 1'
+    : 'LIVE SCORE · INNINGS 1'}
+</p>
                 <h2>
                   {scoreboard
                     ? `${scoreboard.runs} / ${scoreboard.wickets}`
@@ -483,10 +893,30 @@ function App() {
             </>
           ) : (
             <p className="empty-state">
-              {token ? 'No matches available.' : 'Login to view live match data.'}
+              {authChecking
+                ? 'Checking your session...'
+                : user
+                  ? 'No matches available.'
+                  : 'Login to view live match data.'}
             </p>
           )}
         </section>
+
+        {user && match && isAdmin && (
+          match.status === 'COMPLETED' ? (
+            <section className="panel">
+              <h2>Scoring unavailable</h2>
+              <p className="empty-state">
+                This match has been completed. Scoring is now closed.
+              </p>
+            </section>
+          ) : (
+            <ScoringPanel
+              match={match}
+              onBallRecorded={refreshMatchData}
+            />
+          )
+        )}
 
         <section className="dashboard-grid">
           <div className="panel" id="commentary">
@@ -536,7 +966,7 @@ function App() {
             <h2>🏏 Predict the Over</h2>
           </div>
 
-          {!token ? (
+          {!user ? (
             <p className="empty-state">Login to make predictions.</p>
           ) : (
             <form onSubmit={submitPrediction}>
@@ -581,7 +1011,7 @@ function App() {
             <h2>📋 My Predictions</h2>
           </div>
 
-          {!token ? (
+          {!user ? (
             <p className="empty-state">Login to view your predictions.</p>
           ) : myPredictionsLoading && myPredictions.length === 0 ? (
             <p className="empty-state">Loading your predictions...</p>
@@ -609,7 +1039,7 @@ function App() {
             <span className="live-tag">LIVE CHAT</span>
           </div>
 
-          {!token ? (
+          {!user ? (
             <p className="empty-state">Login to join the conversation.</p>
           ) : (
             <>
@@ -678,7 +1108,7 @@ function App() {
             </div>
           </div>
 
-          {!token ? (
+          {!user ? (
             <p className="empty-state">Login to ask questions about the match.</p>
           ) : !match ? (
             <p className="empty-state">No match is currently available.</p>
@@ -727,7 +1157,7 @@ function App() {
           )}
         </section>
 
-        {error && token && <p className="empty-state">{error}</p>}
+        {error && user && <p className="empty-state">{error}</p>}
       </main>
 
       <footer>

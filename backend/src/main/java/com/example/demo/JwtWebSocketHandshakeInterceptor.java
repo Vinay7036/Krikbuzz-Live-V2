@@ -33,7 +33,8 @@ public class JwtWebSocketHandshakeInterceptor implements HandshakeInterceptor {
             return false;
         }
 
-        HttpServletRequest httpRequest = servletRequest.getServletRequest();
+        HttpServletRequest httpRequest =
+                servletRequest.getServletRequest();
 
         Cookie[] cookies = httpRequest.getCookies();
 
@@ -42,12 +43,24 @@ public class JwtWebSocketHandshakeInterceptor implements HandshakeInterceptor {
         }
 
         for (Cookie cookie : cookies) {
+
             if ("KRIKBUZZ_TOKEN".equals(cookie.getName())) {
+
                 String token = cookie.getValue();
 
-                if (jwtService.isTokenValid(token)) {
-                    attributes.put("userEmail", jwtService.extractEmail(token));
-                    attributes.put("userRole", jwtService.extractRole(token));
+                if (token != null && !token.isBlank()
+                        && jwtService.isTokenValid(token)) {
+
+                    attributes.put(
+                            "userEmail",
+                            jwtService.extractEmail(token)
+                    );
+
+                    attributes.put(
+                            "userRole",
+                            jwtService.extractRole(token)
+                    );
+
                     return true;
                 }
             }

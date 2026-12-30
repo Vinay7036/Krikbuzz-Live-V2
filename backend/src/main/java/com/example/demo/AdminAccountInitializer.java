@@ -38,15 +38,19 @@ public class AdminAccountInitializer implements CommandLineRunner {
         var existingUser = userRepository.findByEmail(adminEmail);
 
         if (existingUser.isPresent()) {
-            if (!"ADMIN".equals(existingUser.get().getRole())) {
-                throw new IllegalStateException(
-                    "Configured admin email belongs to a non-admin account."
-                );
-            }
+    AppUser existingAdmin = existingUser.get();
 
-            System.out.println("Admin account already exists.");
-            return;
-        }
+    if (!"ADMIN".equals(existingAdmin.getRole())) {
+        existingAdmin.setRole("ADMIN");
+        userRepository.save(existingAdmin);
+
+        System.out.println("Existing account promoted to ADMIN successfully.");
+    } else {
+        System.out.println("Admin account already exists.");
+    }
+
+    return;
+}
 
         AppUser admin = new AppUser();
         admin.setName("Krikbuzz Admin");

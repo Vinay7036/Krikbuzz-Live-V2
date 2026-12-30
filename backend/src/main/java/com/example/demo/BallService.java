@@ -1,3 +1,4 @@
+
 package com.example.demo;
 
 import org.springframework.stereotype.Service;
@@ -6,6 +7,8 @@ import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.util.List;
+import java.util.Locale;
+import java.util.Set;
 
 @Service
 public class BallService {
@@ -15,6 +18,10 @@ public class BallService {
     private final MatchWebSocketHandler matchWebSocketHandler;
     private final PredictionScoringService predictionScoringService;
     private final CommentaryService commentaryService;
+
+    private static final Set<String> ALLOWED_TYPES = Set.of(
+            "NORMAL", "WIDE", "NO_BALL", "BYE", "LEG_BYE"
+    );
 
     public BallService(
             BallRepository ballRepository,
@@ -33,9 +40,90 @@ public class BallService {
     @Transactional
     public Ball recordBall(Long matchId, BallRequest request) {
 
-        Match match = matchRepository.findById(matchId)
-                .orElseThrow(() -> new RuntimeException("Match not found"));
+        if (request == null) {
+            throw new IllegalArgumentException("Delivery details are required");
+        }
 
+        if (request.getInnings() == null
+                || request.getInnings() < 1
+                || request.getInnings() > 2) {
+            throw new IllegalArgumentException(
+                    "Innings must be either 1 or 2"
+            );
+        }
+
+        if (request.getRuns() == null
+                || request.getRuns() < 0
+                || request.getRuns() > 6) {
+            throw new IllegalArgumentException(
+                    "Batter runs must be between 0 and 6"
+            );
+        }
+
+        if (request.getExtraRuns() == null
+                || request.getExtraRuns() < 0
+                || request.getExtraRuns() > 100) {
+            throw new IllegalArgumentException(
+                    "Extra runs must be between 0 and 100"
+            );
+        }
+
+        if (request.getExtraType() == null
+                || request.getExtraType().isBlank()) {
+            throw new IllegalArgumentException(
+                    "Delivery type is required"
+            );
+        }
+
+        String extraType = request.getExtraType()
+                .trim()
+                .toUpperCase(Locale.ROOT);
+
+        if (!ALLOWED_TYPES.contains(extraType)) {
+            throw new IllegalArgumentException("Invalid delivery type");
+        }
+
+        int runs = request.getRuns();
+        int extraRuns = request.getExtraRuns();
+
+        if (extraType.equals("NORMAL") && extraRuns != 0) {
+            throw new IllegalArgumentException(
+                    "Normal delivery cannot have extra runs"
+            );
+        }
+
+        if ((extraType.equals("WIDE")
+                || extraType.equals("BYE")
+                || extraType.equals("LEG_BYE"))
+                && runs != 0) {
+            throw new IllegalArgumentException(
+                    "Batter runs must be zero for this delivery type"
+            );
+        }
+
+        if (extraType.equals("WIDE") && extraRuns < 1) {
+            throw new IllegalArgumentException(
+                    "A wide must include its penalty run"
+            );
+        }
+
+        if ((extraType.equals("NO_BALL")
+                || extraType.equals("BYE")
+                || extraType.equals("LEG_BYE"))
+                && extraRuns < 1) {
+            throw new IllegalArgumentException(
+                    "This delivery type must have at least one extra run"
+            );
+        }
+
+       Match match = matchRepository.findById(matchId)
+        .orElseThrow(() -> new RuntimeException("Match not found"));
+
+if (!"LIVE".equalsIgnoreCase(match.getStatus())) {
+    throw new IllegalStateException(
+            "Scoring is allowed only for LIVE matches"
+    );
+}
         List<Ball> existingBalls =
                 ballRepository.findByMatchIdOrderBySeqAsc(matchId);
 
@@ -43,30 +131,22 @@ public class BallService {
                 ? 1
                 : existingBalls.get(existingBalls.size() - 1).getSeq() + 1;
 
-        Ball lastInningsBall = null;
+        List<Ball> inningsBalls =
+                ballRepository.findByMatchIdAndInningsOrderBySeqAsc(
+                        matchId, request.getInnings()
+                );
 
-        for (Ball previousBall : existingBalls) {
-            if (previousBall.getInnings().equals(request.getInnings())) {
-                lastInningsBall = previousBall;
-            }
-        }
+        // Only legal deliveries count towards the over.
+        int legalBalls = (int) inningsBalls.stream()
+                .filter(ball -> Boolean.TRUE.equals(ball.getLegalDelivery()))
+                .count();
 
-        int currentOver = 0;
-        int currentBall = 1;
+        int currentOver = legalBalls / 6;
+        int currentBall = (legalBalls % 6) + 1;
 
-        if (lastInningsBall != null) {
-            currentOver = lastInningsBall.getOverNumber();
-            currentBall = lastInningsBall.getBallNumber();
-
-            if (Boolean.TRUE.equals(lastInningsBall.getLegalDelivery())) {
-                currentBall++;
-
-                if (currentBall > 6) {
-                    currentOver++;
-                    currentBall = 1;
-                }
-            }
-        }
+        boolean legalDelivery =
+                !extraType.equals("WIDE")
+                && !extraType.equals("NO_BALL");
 
         Ball ball = new Ball();
 
@@ -75,33 +155,30 @@ public class BallService {
         ball.setInnings(request.getInnings());
         ball.setOverNumber(currentOver);
         ball.setBallNumber(currentBall);
-        ball.setRuns(request.getRuns());
+        ball.setRuns(runs);
+        ball.setExtraType(extraType);
+        ball.setExtraRuns(extraRuns);
         ball.setWicket(Boolean.TRUE.equals(request.getWicket()));
-
-        boolean legalDelivery =
-                request.getLegalDelivery() == null
-                        || request.getLegalDelivery();
-
         ball.setLegalDelivery(legalDelivery);
 
         Ball savedBall = ballRepository.save(ball);
 
-        int completedOverNumber = currentOver;
-
         int legalBallsInOver = (int) ballRepository
                 .findByMatchIdAndInningsOrderBySeqAsc(
-                        matchId, request.getInnings())
+                        matchId, request.getInnings()
+                )
                 .stream()
                 .filter(existing ->
-                        existing.getOverNumber().equals(completedOverNumber)
-                                && Boolean.TRUE.equals(existing.getLegalDelivery()))
+                        existing.getOverNumber().equals(currentOver)
+                        && Boolean.TRUE.equals(existing.getLegalDelivery())
+                )
                 .count();
 
         if (legalDelivery && legalBallsInOver == 6) {
             predictionScoringService.scoreCompletedOver(
                     matchId,
                     request.getInnings(),
-                    completedOverNumber
+                    currentOver
             );
         }
 

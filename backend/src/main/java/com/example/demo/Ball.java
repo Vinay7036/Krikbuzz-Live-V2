@@ -34,8 +34,17 @@ public class Ball {
     @Column(nullable = false)
     private Integer ballNumber;
 
+    // Runs scored by the batter only
     @Column(nullable = false)
     private Integer runs;
+
+    // NORMAL, WIDE, NO_BALL, BYE, LEG_BYE
+    @Column
+    private String extraType = "NORMAL";
+
+    // Includes the automatic penalty for wides and no-balls
+    @Column
+    private Integer extraRuns = 0;
 
     @Column(nullable = false)
     private Boolean wicket = false;
@@ -96,6 +105,26 @@ public class Ball {
 
     public void setRuns(Integer runs) {
         this.runs = runs;
+    }
+
+    public String getExtraType() {
+        return extraType == null ? "NORMAL" : extraType;
+    }
+
+    public void setExtraType(String extraType) {
+        this.extraType = extraType;
+    }
+
+    public Integer getExtraRuns() {
+        return extraRuns == null ? 0 : extraRuns;
+    }
+
+    public void setExtraRuns(Integer extraRuns) {
+        this.extraRuns = extraRuns;
+    }
+
+    public Integer getTotalRuns() {
+        return getRuns() + getExtraRuns();
     }
 
     public Boolean getWicket() {

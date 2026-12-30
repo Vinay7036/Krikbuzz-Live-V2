@@ -39,6 +39,23 @@ public class PredictionService {
         Match match = matchRepository.findById(matchId)
                 .orElseThrow(() -> new RuntimeException("Match not found"));
 
+        if (!"LIVE".equalsIgnoreCase(match.getStatus())) {
+            throw new RuntimeException(
+                    "Predictions are available only for live matches");
+        }
+
+        if (request.getInnings() == null
+                || request.getInnings() < 1
+                || request.getInnings() > 2) {
+            throw new RuntimeException("Invalid innings number");
+        }
+
+        if (request.getOver() == null
+                || request.getOver() < 0
+                || request.getOver() >= match.getTotalOvers()) {
+            throw new RuntimeException("Invalid over number");
+        }
+
         AppUser user = userRepository.findByEmail(email)
                 .orElseThrow(() -> new RuntimeException("User not found"));
 

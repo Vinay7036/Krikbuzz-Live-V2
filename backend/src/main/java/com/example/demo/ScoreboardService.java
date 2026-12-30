@@ -1,4 +1,3 @@
-
 package com.example.demo;
 
 import org.springframework.stereotype.Service;
@@ -15,15 +14,19 @@ public class ScoreboardService {
 
     public ScoreboardResponse getScoreboard(Long matchId, Integer innings) {
 
-        List<Ball> balls = ballRepository
-                .findByMatchIdAndInningsOrderBySeqAsc(matchId, innings);
+        List<Ball> balls =
+                ballRepository.findByMatchIdAndInningsOrderBySeqAsc(
+                        matchId, innings
+                );
 
         int runs = 0;
         int wickets = 0;
         int legalBalls = 0;
 
         for (Ball ball : balls) {
-            runs += ball.getRuns();
+
+            // Batter runs + extras
+            runs += ball.getTotalRuns();
 
             if (Boolean.TRUE.equals(ball.getWicket())) {
                 wickets++;

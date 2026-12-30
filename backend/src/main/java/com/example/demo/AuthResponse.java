@@ -1,6 +1,8 @@
 
 package com.example.demo;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
+
 public class AuthResponse {
 
     private String token;
@@ -11,6 +13,7 @@ public class AuthResponse {
         this.user = user;
     }
 
+    @JsonIgnore
     public String getToken() {
         return token;
     }

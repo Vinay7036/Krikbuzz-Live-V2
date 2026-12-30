@@ -1,3 +1,4 @@
+
 package com.example.demo;
 
 import org.springframework.http.HttpStatus;
@@ -28,13 +29,23 @@ public class AskService {
         String question = request.getQuestion()
                 .toLowerCase(Locale.ROOT);
 
+        ScoreboardResponse scoreboard =
+                scoreboardService.getScoreboard(matchId, 1);
+
+        if (question.contains("legal ball")
+                || question.contains("legal delivery")) {
+
+            return new AskResponse(String.format(
+                    "Innings %d has %d legal balls bowled.",
+                    scoreboard.innings(),
+                    scoreboard.legalBalls()
+            ));
+        }
+
         if (question.contains("score")
                 || question.contains("runs")
                 || question.contains("wickets")
                 || question.contains("overs")) {
-
-            ScoreboardResponse scoreboard =
-                    scoreboardService.getScoreboard(matchId, 1);
 
             String answer = String.format(
                     "Innings 1: %d runs, %d wickets in %s overs.",

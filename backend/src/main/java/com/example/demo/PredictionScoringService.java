@@ -1,4 +1,3 @@
-
 package com.example.demo;
 
 import org.springframework.stereotype.Service;
@@ -14,6 +13,7 @@ public class PredictionScoringService {
     public PredictionScoringService(
             BallRepository ballRepository,
             PredictionRepository predictionRepository) {
+
         this.ballRepository = ballRepository;
         this.predictionRepository = predictionRepository;
     }
@@ -23,12 +23,16 @@ public class PredictionScoringService {
             Integer innings,
             Integer overNumber) {
 
-        List<Ball> balls = ballRepository
-                .findByMatchIdAndInningsOrderBySeqAsc(matchId, innings);
+        List<Ball> balls =
+                ballRepository.findByMatchIdAndInningsOrderBySeqAsc(
+                        matchId, innings
+                );
 
         int totalRuns = balls.stream()
-                .filter(ball -> ball.getOverNumber().equals(overNumber))
-                .mapToInt(Ball::getRuns)
+                .filter(ball ->
+                        ball.getOverNumber().equals(overNumber)
+                )
+                .mapToInt(Ball::getTotalRuns)
                 .sum();
 
         String actualBucket;
@@ -41,19 +45,18 @@ public class PredictionScoringService {
             actualBucket = "11+";
         }
 
-        List<Prediction> predictions = predictionRepository
-                .findByMatchIdAndInningsAndOverNumber(
-                        matchId, innings, overNumber);
+        List<Prediction> predictions =
+                predictionRepository.findByMatchIdAndInningsAndOverNumber(
+                        matchId, innings, overNumber
+                );
 
         for (Prediction prediction : predictions) {
 
             if (prediction.getBucket().equals(actualBucket)) {
                 prediction.setPoints(10);
-
             } else if (areAdjacent(
                     prediction.getBucket(), actualBucket)) {
                 prediction.setPoints(3);
-
             } else {
                 prediction.setPoints(0);
             }
@@ -67,8 +70,7 @@ public class PredictionScoringService {
         List<String> buckets = List.of("0-5", "6-10", "11+");
 
         return Math.abs(
-                buckets.indexOf(predicted) -
-                buckets.indexOf(actual)
+                buckets.indexOf(predicted) - buckets.indexOf(actual)
         ) == 1;
     }
 }

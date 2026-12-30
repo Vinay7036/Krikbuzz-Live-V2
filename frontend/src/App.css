@@ -413,3 +413,254 @@ footer {
   gap: 12px;
   margin-top: 12px;
 }
+
+/* Live scoring panel */
+.scoring-panel {
+  margin-top: 22px;
+}
+
+.scoring-panel form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 20px;
+}
+
+.scoring-panel label {
+  color: #aab7c8;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.scoring-panel select,
+.scoring-panel input[type="number"] {
+  width: 100%;
+  padding: 12px;
+  border: 1px solid #29364b;
+  border-radius: 8px;
+  background: #0b1422;
+  color: #f4f7fb;
+  font: inherit;
+}
+
+.scoring-types,
+.run-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 9px;
+}
+
+.scoring-choice,
+.run-choice {
+  border: 1px solid #34445b;
+  border-radius: 8px;
+  padding: 10px 14px;
+  background: #0b1422;
+  color: #c8d3e1;
+  cursor: pointer;
+}
+
+.scoring-choice.selected,
+.run-choice.selected {
+  background: #24d18b;
+  border-color: #24d18b;
+  color: #07150f;
+  font-weight: 800;
+}
+
+.run-choice {
+  min-width: 48px;
+  font-weight: 700;
+}
+
+.wicket-option {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin-top: 5px;
+}
+
+.wicket-option input {
+  accent-color: #24d18b;
+  width: 17px;
+  height: 17px;
+}
+
+.scoring-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 8px;
+  padding: 15px;
+  border-radius: 10px;
+  background: #0b1422;
+  color: #aab7c8;
+}
+
+.scoring-summary strong {
+  color: #24d18b;
+  font-size: 24px;
+}
+
+.scoring-submit {
+  width: fit-content;
+  margin-top: 5px;
+}
+
+.scoring-success {
+  color: #24d18b;
+  font-size: 13px;
+}
+
+.scoring-error {
+  color: #ff777e;
+  font-size: 13px;
+}
+
+
+/* Enhanced Live Scoring Panel */
+.scoring-panel {
+  border-color: #315044;
+  background: linear-gradient(145deg, #121f30, #101a29);
+}
+
+.scoring-panel .panel-heading {
+  padding-bottom: 16px;
+  border-bottom: 1px solid #29364b;
+}
+
+.scoring-panel .panel-heading h2 {
+  margin-top: 4px;
+}
+
+.scoring-panel form {
+  gap: 14px;
+}
+
+.scoring-types,
+.run-buttons {
+  gap: 10px;
+}
+
+.scoring-choice,
+.run-choice {
+  min-height: 44px;
+  transition: background 0.2s, border-color 0.2s, transform 0.2s;
+}
+
+.scoring-choice:hover,
+.run-choice:hover {
+  border-color: #24d18b;
+  transform: translateY(-2px);
+}
+
+.scoring-choice.selected,
+.run-choice.selected {
+  box-shadow: 0 0 0 2px rgba(36, 209, 139, 0.18);
+}
+
+.scoring-summary {
+  border: 1px solid #29364b;
+  gap: 12px;
+}
+
+.scoring-submit {
+  width: 100%;
+  min-height: 46px;
+}
+
+.scoring-submit:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.scoring-success,
+.scoring-error {
+  padding: 11px 13px;
+  border-radius: 8px;
+}
+
+.scoring-success {
+  background: rgba(36, 209, 139, 0.09);
+  border: 1px solid rgba(36, 209, 139, 0.25);
+}
+
+.scoring-error {
+  background: rgba(255, 102, 110, 0.09);
+  border: 1px solid rgba(255, 102, 110, 0.25);
+}
+
+@media (max-width: 500px) {
+  .scoring-panel {
+    padding: 18px;
+  }
+
+  .scoring-choice {
+    flex: 1 1 30%;
+    padding: 10px 8px;
+    font-size: 12px;
+  }
+
+  .run-choice {
+    flex: 1;
+  }
+}
+
+
+/* Batter runs, extras and total breakdown */
+.scoring-breakdown {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 17px 12px;
+  background: #0b1422;
+  border: 1px solid #29364b;
+  border-radius: 10px;
+}
+
+.scoring-breakdown > div {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  text-align: center;
+  flex: 1;
+  min-width: 0;
+}
+
+.scoring-breakdown span {
+  color: #aab7c8;
+  font-size: 11px;
+}
+
+.scoring-breakdown strong {
+  color: #f4f7fb;
+  font-size: 23px;
+}
+
+.scoring-breakdown .breakdown-plus,
+.scoring-breakdown .breakdown-equals {
+  flex: 0 0 auto;
+  font-size: 18px;
+  font-weight: 800;
+  color: #24d18b;
+}
+
+.scoring-breakdown .breakdown-total strong {
+  color: #24d18b;
+}
+
+@media (max-width: 400px) {
+  .scoring-breakdown {
+    gap: 5px;
+    padding: 14px 7px;
+  }
+
+  .scoring-breakdown span {
+    font-size: 9px;
+  }
+
+  .scoring-breakdown strong {
+    font-size: 19px;
+  }
+}

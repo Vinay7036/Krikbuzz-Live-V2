@@ -5,6 +5,8 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.time.Instant;
 import java.util.ArrayDeque;
@@ -19,6 +21,7 @@ public class ChatService {
     private final MatchRepository matchRepository;
     private final UserRepository userRepository;
     private final ChatModerationService moderationService;
+    private final MatchWebSocketHandler webSocketHandler;
 
     private final ConcurrentHashMap<Long, Deque<Instant>> userMessages =
             new ConcurrentHashMap<>();
@@ -27,15 +30,21 @@ public class ChatService {
             ChatRepository chatRepository,
             MatchRepository matchRepository,
             UserRepository userRepository,
-            ChatModerationService moderationService) {
+            ChatModerationService moderationService,
+            MatchWebSocketHandler webSocketHandler) {
+
         this.chatRepository = chatRepository;
         this.matchRepository = matchRepository;
         this.userRepository = userRepository;
         this.moderationService = moderationService;
+        this.webSocketHandler = webSocketHandler;
     }
 
     @Transactional
-    public ChatResponse sendMessage(Long matchId, String email, ChatRequest request) {
+    public ChatResponse sendMessage(
+            Long matchId,
+            String email,
+            ChatRequest request) {
 
         moderationService.checkMessage(request.getText());
 
@@ -54,7 +63,21 @@ public class ChatService {
         message.setUser(user);
         message.setText(request.getText().trim());
 
-        return new ChatResponse(chatRepository.save(message));
+        ChatMessage savedMessage = chatRepository.save(message);
+
+        ChatResponse response = new ChatResponse(savedMessage);
+
+        // Broadcast only after the database transaction commits.
+        TransactionSynchronizationManager.registerSynchronization(
+                new TransactionSynchronization() {
+                    @Override
+                    public void afterCommit() {
+                        webSocketHandler.broadcastChat(matchId, response);
+                    }
+                }
+        );
+
+        return response;
     }
 
     @Transactional(readOnly = true)

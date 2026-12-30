@@ -51,9 +51,13 @@ public class AuthService {
     public AuthResponse login(LoginRequest request) {
 
         AppUser user = userRepository.findByEmail(request.getEmail())
-                .orElseThrow(() -> new RuntimeException("Invalid email or password"));
+                .orElseThrow(() ->
+                        new RuntimeException("Invalid email or password"));
 
-        if (!passwordEncoder.matches(request.getPassword(), user.getPassword())) {
+        if (!passwordEncoder.matches(
+                request.getPassword(),
+                user.getPassword())) {
+
             throw new RuntimeException("Invalid email or password");
         }
 
@@ -67,5 +71,19 @@ public class AuthService {
         );
 
         return new AuthResponse(token, userInfo);
+    }
+
+    public AuthResponse.UserInfo getUserInfoByEmail(String email) {
+
+        AppUser user = userRepository.findByEmail(email)
+                .orElseThrow(() ->
+                        new RuntimeException("User not found"));
+
+        return new AuthResponse.UserInfo(
+                user.getId(),
+                user.getName(),
+                user.getEmail(),
+                user.getRole()
+        );
     }
 }

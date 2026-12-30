@@ -13,6 +13,7 @@ public class CommentaryService {
     public CommentaryService(
             CommentaryRepository commentaryRepository,
             MatchRepository matchRepository) {
+
         this.commentaryRepository = commentaryRepository;
         this.matchRepository = matchRepository;
     }
@@ -23,24 +24,59 @@ public class CommentaryService {
 
         String text;
 
+        String extraType = ball.getExtraType();
+        int runs = ball.getRuns();
+        int extraRuns = ball.getExtraRuns();
+        int totalRuns = ball.getTotalRuns();
+
         if (Boolean.TRUE.equals(ball.getWicket())) {
+
             text = "OUT! A wicket falls in innings "
                     + ball.getInnings() + ".";
-        } else if (ball.getRuns() == 4) {
+
+        } else if ("WIDE".equals(extraType)) {
+
+            text = "WIDE! " + extraRuns
+                    + " extra run(s) added.";
+
+        } else if ("NO_BALL".equals(extraType)) {
+
+            text = "NO BALL! " + totalRuns
+                    + " total run(s) added.";
+
+        } else if ("BYE".equals(extraType)) {
+
+            text = "BYES! " + extraRuns
+                    + " extra run(s) added.";
+
+        } else if ("LEG_BYE".equals(extraType)) {
+
+            text = "LEG BYES! " + extraRuns
+                    + " extra run(s) added.";
+
+        } else if (runs == 4) {
+
             text = "FOUR! A boundary brings four runs.";
-        } else if (ball.getRuns() == 6) {
+
+        } else if (runs == 6) {
+
             text = "SIX! A huge hit clears the boundary.";
-        } else if (ball.getRuns() == 0) {
+
+        } else if (runs == 0) {
+
             text = "Dot ball. No runs added.";
+
         } else {
-            text = ball.getRuns() + " run(s) added to the total.";
+
+            text = runs + " run(s) added to the total.";
         }
 
         Commentary commentary = new Commentary();
 
         commentary.setMatch(
-                matchRepository.findById(ball.getMatch().getId())
-                        .orElseThrow()
+                matchRepository.findById(
+                        ball.getMatch().getId()
+                ).orElseThrow()
         );
 
         commentary.setBall(ball);

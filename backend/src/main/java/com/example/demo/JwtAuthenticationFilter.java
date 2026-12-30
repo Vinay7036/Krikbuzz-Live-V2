@@ -1,4 +1,3 @@
-
 package com.example.demo;
 
 import jakarta.servlet.FilterChain;
@@ -15,14 +14,22 @@ import org.springframework.web.filter.OncePerRequestFilter;
 
 import java.io.IOException;
 import java.util.List;
+import java.util.Set;
 
 @Component
 public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
     private final JwtService jwtService;
+    private final UserRepository userRepository;
 
-    public JwtAuthenticationFilter(JwtService jwtService) {
+    private static final Set<String> ALLOWED_ROLES =
+            Set.of("ADMIN", "FAN");
+
+    public JwtAuthenticationFilter(
+            JwtService jwtService,
+            UserRepository userRepository) {
         this.jwtService = jwtService;
+        this.userRepository = userRepository;
     }
 
     @Override
@@ -44,7 +51,6 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
         String token = null;
 
-        // Primary authentication: HttpOnly cookie
         Cookie[] cookies = request.getCookies();
 
         if (cookies != null) {
@@ -56,35 +62,32 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             }
         }
 
-        // Temporary backward compatibility during frontend migration
-        if (token == null || token.isBlank()) {
-            String header = request.getHeader("Authorization");
+        if (token != null && !token.isBlank()
+                && jwtService.isTokenValid(token)) {
 
-            if (header != null && header.startsWith("Bearer ")) {
-                token = header.substring(7);
-            }
-        }
+            String email = jwtService.extractEmail(token);
 
-        if (token != null && !token.isBlank()) {
-            try {
-                if (jwtService.isTokenValid(token)) {
-                    String email = jwtService.extractEmail(token);
-                    String role = jwtService.extractRole(token);
+            var userOptional = userRepository.findByEmail(email);
 
+            if (userOptional.isPresent()) {
+                AppUser user = userOptional.get();
+                String currentRole = user.getRole();
+
+                if (ALLOWED_ROLES.contains(currentRole)) {
                     var authentication =
                             new UsernamePasswordAuthenticationToken(
-                                    email,
+                                    user.getEmail(),
                                     null,
                                     List.of(
-                                            new SimpleGrantedAuthority("ROLE_" + role)
+                                            new SimpleGrantedAuthority(
+                                                    "ROLE_" + currentRole
+                                            )
                                     )
                             );
 
                     SecurityContextHolder.getContext()
                             .setAuthentication(authentication);
                 }
-            } catch (Exception e) {
-                SecurityContextHolder.clearContext();
             }
         }
 

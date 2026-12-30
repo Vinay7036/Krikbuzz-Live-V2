@@ -1,4 +1,3 @@
-
 package com.example.demo;
 
 import jakarta.servlet.http.Cookie;
@@ -12,14 +11,22 @@ import org.springframework.web.socket.WebSocketHandler;
 import org.springframework.web.socket.server.HandshakeInterceptor;
 
 import java.util.Map;
+import java.util.Set;
 
 @Component
 public class JwtWebSocketHandshakeInterceptor implements HandshakeInterceptor {
 
     private final JwtService jwtService;
+    private final UserRepository userRepository;
 
-    public JwtWebSocketHandshakeInterceptor(JwtService jwtService) {
+    private static final Set<String> ALLOWED_ROLES =
+            Set.of("ADMIN", "FAN");
+
+    public JwtWebSocketHandshakeInterceptor(
+            JwtService jwtService,
+            UserRepository userRepository) {
         this.jwtService = jwtService;
+        this.userRepository = userRepository;
     }
 
     @Override
@@ -48,21 +55,30 @@ public class JwtWebSocketHandshakeInterceptor implements HandshakeInterceptor {
 
                 String token = cookie.getValue();
 
-                if (token != null && !token.isBlank()
-                        && jwtService.isTokenValid(token)) {
-
-                    attributes.put(
-                            "userEmail",
-                            jwtService.extractEmail(token)
-                    );
-
-                    attributes.put(
-                            "userRole",
-                            jwtService.extractRole(token)
-                    );
-
-                    return true;
+                if (token == null || token.isBlank()
+                        || !jwtService.isTokenValid(token)) {
+                    return false;
                 }
+
+                String email = jwtService.extractEmail(token);
+
+                var userOptional = userRepository.findByEmail(email);
+
+                if (userOptional.isEmpty()) {
+                    return false;
+                }
+
+                AppUser user = userOptional.get();
+                String currentRole = user.getRole();
+
+                if (!ALLOWED_ROLES.contains(currentRole)) {
+                    return false;
+                }
+
+                attributes.put("userEmail", user.getEmail());
+                attributes.put("userRole", currentRole);
+
+                return true;
             }
         }
 

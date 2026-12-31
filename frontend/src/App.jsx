@@ -114,7 +114,6 @@ function App() {
         )
       }
 
-      // The server sets the HttpOnly cookie. Retrieve user details separately.
       const currentUser = await getCurrentUser()
 
       if (!currentUser) {
@@ -145,7 +144,9 @@ function App() {
       const data = await response.json().catch(() => ({}))
 
       if (!response.ok) {
-        throw new Error(data.message || 'Signup failed. Please try again.')
+        throw new Error(
+          data.message || data.error || 'Signup failed. Please try again.'
+        )
       }
 
       const currentUser = await getCurrentUser()
@@ -325,7 +326,11 @@ function App() {
   async function submitPrediction(event) {
     event.preventDefault()
 
-    if (!match || !user) return
+    if (
+      !match ||
+      !user ||
+      match.status?.toUpperCase() === 'COMPLETED'
+    ) return
 
     setPredictionLoading(true)
     setPredictionMessage('')
@@ -347,7 +352,8 @@ function App() {
       if (!response.ok) {
         const errorData = await response.json().catch(() => ({}))
         throw new Error(
-          errorData.message || `Prediction failed (${response.status})`
+          errorData.message || errorData.error ||
+          `Prediction failed (${response.status})`
         )
       }
 
@@ -870,20 +876,23 @@ function App() {
               </div>
 
               <div className="score-area">
-               <p className="score-label">
-  {match.status === 'COMPLETED'
-    ? 'FINAL SCORE · INNINGS 1'
-    : 'LIVE SCORE · INNINGS 1'}
-</p>
+                <p className="score-label">
+                  {match.status === 'COMPLETED'
+                    ? 'FINAL SCORE · INNINGS 1'
+                    : 'LIVE SCORE · INNINGS 1'}
+                </p>
+
                 <h2>
                   {scoreboard
                     ? `${scoreboard.runs} / ${scoreboard.wickets}`
                     : '-- / --'}
                 </h2>
+
                 <p>
                   Overs: {scoreboard?.overs ?? '--'} |
                   Legal balls: {scoreboard?.legalBalls ?? '--'}
                 </p>
+
                 <p className="score-note">
                   {scoreboard
                     ? 'Score loaded from match data.'
@@ -961,6 +970,7 @@ function App() {
           </div>
         </section>
 
+        {/* Updated prediction section */}
         <section className="panel" id="predictions">
           <div className="panel-heading">
             <h2>🏏 Predict the Over</h2>
@@ -968,9 +978,16 @@ function App() {
 
           {!user ? (
             <p className="empty-state">Login to make predictions.</p>
+          ) : match?.status?.toUpperCase() === 'COMPLETED' ? (
+            <p className="empty-state">
+              This match has been completed. Predictions are now closed.
+            </p>
           ) : (
             <form onSubmit={submitPrediction}>
-              <label htmlFor="prediction-over">Select Over (0-based number)</label>
+              <label htmlFor="prediction-over">
+                Select Over (0-based number)
+              </label>
+
               <input
                 id="prediction-over"
                 type="number"
@@ -981,6 +998,7 @@ function App() {
               />
 
               <label htmlFor="prediction-bucket">Predict Total Runs</label>
+
               <select
                 id="prediction-bucket"
                 value={predictionBucket}
@@ -1093,6 +1111,7 @@ function App() {
 
               {chatError && <p role="alert">{chatError}</p>}
               {chatNotice && <p role="status">{chatNotice}</p>}
+
               <p className="empty-state">
                 Community guideline: Be respectful. Maximum 5 messages per 10 seconds.
               </p>
@@ -1120,6 +1139,7 @@ function App() {
 
               <form onSubmit={handleAskQuestion}>
                 <label htmlFor="ask-question-input">Your question</label>
+
                 <textarea
                   id="ask-question-input"
                   value={askQuestion}

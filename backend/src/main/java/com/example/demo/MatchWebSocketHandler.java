@@ -1,6 +1,7 @@
 package com.example.demo;
 
 import tools.jackson.databind.ObjectMapper;
+
 import org.springframework.stereotype.Component;
 import org.springframework.web.socket.CloseStatus;
 import org.springframework.web.socket.TextMessage;
@@ -17,6 +18,7 @@ import java.util.concurrent.ConcurrentHashMap;
 public class MatchWebSocketHandler extends TextWebSocketHandler {
 
     private final BallRepository ballRepository;
+    private final MatchRepository matchRepository;
     private final ObjectMapper objectMapper;
 
     private final Map<Long, Set<WebSocketSession>> sessions =
@@ -27,9 +29,11 @@ public class MatchWebSocketHandler extends TextWebSocketHandler {
 
     public MatchWebSocketHandler(
             BallRepository ballRepository,
+            MatchRepository matchRepository,
             ObjectMapper objectMapper) {
 
         this.ballRepository = ballRepository;
+        this.matchRepository = matchRepository;
         this.objectMapper = objectMapper;
     }
 
@@ -37,30 +41,64 @@ public class MatchWebSocketHandler extends TextWebSocketHandler {
     public void afterConnectionEstablished(WebSocketSession session)
             throws Exception {
 
-        Map<String, String> params = getQueryParams(session);
+        Map<String, String> params;
 
-        Long matchId = Long.parseLong(params.get("matchId"));
-        int since = Integer.parseInt(params.getOrDefault("since", "0"));
+        try {
+            params = getQueryParams(session);
 
-        session.getAttributes().put("matchId", matchId);
+            String matchIdValue = params.get("matchId");
+            String sinceValue = params.getOrDefault("since", "0");
 
-        Object lock = matchLocks.computeIfAbsent(
-                matchId, id -> new Object()
-        );
+            if (matchIdValue == null || matchIdValue.isBlank()) {
+                session.close(new CloseStatus(1008, "Missing matchId"));
+                return;
+            }
 
-        synchronized (lock) {
+            long matchId = Long.parseLong(matchIdValue);
+            int since = Integer.parseInt(sinceValue);
 
-            sessions.computeIfAbsent(
-                    matchId, id -> ConcurrentHashMap.newKeySet()
-            ).add(session);
+            if (matchId <= 0 || since < 0) {
+                session.close(new CloseStatus(1008, "Invalid subscription"));
+                return;
+            }
 
-            var missedBalls = ballRepository
-                    .findByMatchIdAndSeqGreaterThanOrderBySeqAsc(
-                            matchId, since
-                    );
+            if (!matchRepository.existsById(matchId)) {
+                session.close(new CloseStatus(1008, "Match not found"));
+                return;
+            }
 
-            for (Ball ball : missedBalls) {
-                sendBall(session, ball);
+            session.getAttributes().put("matchId", matchId);
+
+            Object lock = matchLocks.computeIfAbsent(
+                    matchId, id -> new Object()
+            );
+
+            synchronized (lock) {
+
+                sessions.computeIfAbsent(
+                        matchId, id -> ConcurrentHashMap.newKeySet()
+                ).add(session);
+
+                var missedBalls = ballRepository
+                        .findByMatchIdAndSeqGreaterThanOrderBySeqAsc(
+                                matchId, since
+                        );
+
+                for (Ball ball : missedBalls) {
+
+                    if (!session.isOpen()) {
+                        break;
+                    }
+
+                    sendBall(session, ball);
+                }
+            }
+
+} catch (IllegalArgumentException e) {
+            if (session.isOpen()) {
+                session.close(
+                        new CloseStatus(1008, "Invalid subscription parameters")
+                );
             }
         }
     }
@@ -86,17 +124,19 @@ public class MatchWebSocketHandler extends TextWebSocketHandler {
                 try {
                     if (session.isOpen()) {
                         sendBall(session, ball);
+                    } else {
+                        matchSessions.remove(session);
                     }
 
                 } catch (Exception e) {
 
-                    try {
-                        session.close();
-                    } catch (Exception ignored) {
-                    }
-
+                    closeSession(session);
                     matchSessions.remove(session);
                 }
+            }
+
+            if (matchSessions.isEmpty()) {
+                sessions.remove(matchId, matchSessions);
             }
         }
     }
@@ -126,17 +166,19 @@ public class MatchWebSocketHandler extends TextWebSocketHandler {
                     try {
                         if (session.isOpen()) {
                             session.sendMessage(new TextMessage(message));
+                        } else {
+                            matchSessions.remove(session);
                         }
 
                     } catch (Exception e) {
 
-                        try {
-                            session.close();
-                        } catch (Exception ignored) {
-                        }
-
+                        closeSession(session);
                         matchSessions.remove(session);
                     }
+                }
+
+                if (matchSessions.isEmpty()) {
+                    sessions.remove(matchId, matchSessions);
                 }
 
             } catch (Exception e) {
@@ -148,7 +190,16 @@ public class MatchWebSocketHandler extends TextWebSocketHandler {
         }
     }
 
-    // Sends complete ball information, including extras.
+    private void closeSession(WebSocketSession session) {
+
+        try {
+            if (session.isOpen()) {
+                session.close();
+            }
+        } catch (Exception ignored) {
+        }
+    }
+
     private void sendBall(WebSocketSession session, Ball ball)
             throws Exception {
 
@@ -177,7 +228,11 @@ public class MatchWebSocketHandler extends TextWebSocketHandler {
 
         Map<String, String> params = new ConcurrentHashMap<>();
 
-        String query = session.getUri().getQuery();
+        if (session.getUri() == null) {
+            throw new IllegalArgumentException("Missing WebSocket URI");
+        }
+
+        String query = session.getUri().getRawQuery();
 
         if (query != null) {
 
@@ -187,14 +242,19 @@ public class MatchWebSocketHandler extends TextWebSocketHandler {
 
                 if (pair.length == 2) {
 
-                    params.put(
-                            URLDecoder.decode(
-                                    pair[0], StandardCharsets.UTF_8
-                            ),
-                            URLDecoder.decode(
-                                    pair[1], StandardCharsets.UTF_8
-                            )
+                    String key = URLDecoder.decode(
+                            pair[0], StandardCharsets.UTF_8
                     );
+
+                    String value = URLDecoder.decode(
+                            pair[1], StandardCharsets.UTF_8
+                    );
+
+                    if (params.putIfAbsent(key, value) != null) {
+                        throw new IllegalArgumentException(
+                                "Duplicate query parameter"
+                        );
+                    }
                 }
             }
         }
@@ -211,10 +271,23 @@ public class MatchWebSocketHandler extends TextWebSocketHandler {
 
         if (matchId != null) {
 
-            Set<WebSocketSession> matchSessions = sessions.get(matchId);
+            Object lock = matchLocks.get(matchId);
 
-            if (matchSessions != null) {
-                matchSessions.remove(session);
+            if (lock != null) {
+
+                synchronized (lock) {
+
+                    Set<WebSocketSession> matchSessions =
+                            sessions.get(matchId);
+
+                    if (matchSessions != null) {
+                        matchSessions.remove(session);
+
+                        if (matchSessions.isEmpty()) {
+                            sessions.remove(matchId, matchSessions);
+                        }
+                    }
+                }
             }
         }
     }

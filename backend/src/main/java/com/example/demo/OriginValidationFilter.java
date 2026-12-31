@@ -1,3 +1,4 @@
+
 package com.example.demo;
 
 import jakarta.servlet.FilterChain;
@@ -5,7 +6,6 @@ import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
@@ -18,13 +18,11 @@ public class OriginValidationFilter extends OncePerRequestFilter {
     private static final Set<String> SAFE_METHODS =
             Set.of("GET", "HEAD", "OPTIONS", "TRACE");
 
-    private final String allowedOrigin;
-
-    public OriginValidationFilter(
-            @Value("${app.security.allowed-origin:http://localhost:5173}")
-            String allowedOrigin) {
-        this.allowedOrigin = allowedOrigin;
-    }
+    private static final Set<String> ALLOWED_ORIGINS =
+            Set.of(
+                    "http://localhost:5173",
+                    "https://krikbuzz-live-v2-phi.vercel.app"
+            );
 
     @Override
     protected void doFilterInternal(
@@ -42,7 +40,7 @@ public class OriginValidationFilter extends OncePerRequestFilter {
 
         String origin = request.getHeader("Origin");
 
-        if (origin == null || !allowedOrigin.equals(origin)) {
+        if (origin == null || !ALLOWED_ORIGINS.contains(origin)) {
             response.sendError(
                     HttpServletResponse.SC_FORBIDDEN,
                     "Invalid or missing request origin"

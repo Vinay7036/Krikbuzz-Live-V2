@@ -3,11 +3,14 @@ import { useEffect, useState } from 'react'
 import ScoringPanel from './ScoringPanel'
 import './App.css'
 
-// All same-origin API requests automatically include the HttpOnly cookie.
+const API_BASE_URL = (
+  import.meta.env.VITE_API_BASE_URL || ''
+).replace(/\/$/, '')
+
 function apiFetch(url, options = {}) {
-  return fetch(url, {
+  return fetch(`${API_BASE_URL}${url}`, {
     ...options,
-    credentials: 'same-origin',
+    credentials: 'include',
   })
 }
 
@@ -562,12 +565,13 @@ function App() {
   useEffect(() => {
     if (!user || !match) return
 
-    const protocol =
-      window.location.protocol === 'https:' ? 'wss:' : 'ws:'
+    const wsBaseUrl = API_BASE_URL
+  ? API_BASE_URL.replace(/^http/, 'ws')
+  : `${window.location.protocol === 'https:' ? 'wss:' : 'ws:'}//${window.location.host}`
 
-    const socket = new WebSocket(
-      `${protocol}//${window.location.host}/ws?matchId=${match.id}&since=0`
-    )
+const socket = new WebSocket(
+  `${wsBaseUrl}/ws?matchId=${match.id}&since=0`
+)
 
     socket.onmessage = async (event) => {
       try {

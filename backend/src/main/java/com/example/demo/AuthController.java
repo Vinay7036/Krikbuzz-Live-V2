@@ -28,13 +28,17 @@ public class AuthController {
             HttpServletRequest request,
             Duration maxAge) {
 
+        boolean productionOrigin =
+                "https://krikbuzz-live-v2-phi.vercel.app"
+                        .equals(request.getHeader("Origin"));
+
         return ResponseCookie
                 .from("KRIKBUZZ_TOKEN", token)
                 .httpOnly(true)
-                .secure(request.isSecure())
+                .secure(productionOrigin || request.isSecure())
                 .path("/")
                 .maxAge(maxAge)
-                .sameSite("Lax")
+                .sameSite(productionOrigin ? "None" : "Lax")
                 .build();
     }
 

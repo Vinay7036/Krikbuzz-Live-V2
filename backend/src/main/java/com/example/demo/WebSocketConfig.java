@@ -24,6 +24,9 @@ public class WebSocketConfig implements WebSocketConfigurer {
     public void registerWebSocketHandlers(WebSocketHandlerRegistry registry) {
         registry.addHandler(matchWebSocketHandler, "/ws")
                 .addInterceptors(handshakeInterceptor)
-                .setAllowedOrigins("http://localhost:5173");
+                .setAllowedOrigins(
+        "http://localhost:5173",
+        "https://krikbuzz-live-v2-phi.vercel.app"
+);
     }
 }
